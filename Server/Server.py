@@ -33,17 +33,12 @@ def _number(value, default=None):
 class ControlRouter:
     """Translate the configured command table into Robot calls."""
 
-    def __init__(self, robot, vision, mode, profile, defaults=None):
+    def __init__(self, robot, vision, mode, profile):
         self.robot = robot
         self.vision = vision
-        self.profile = profile
-        self.defaults = defaults or {}
-        self.commands = {k.lower(): v for k, v in (self.defaults.get("commands") or {}).items()}
-        self.commands.update({k.lower(): v for k, v in (profile.get("commands") or {}).items()})
-        self.dict_commands = dict((self.defaults.get("dict") or {}))
-        self.dict_commands.update(profile.get("dict") or {})
+        self.commands = {k.lower(): v for k, v in (profile.get("commands") or {}).items()}
+        self.dict_commands = dict(profile.get("dict") or {})
         self.speed_scale = float(profile.get("speed_scale", 1))
-        self.steer_trim = float(profile.get("steer_trim", 0))
         self.line_pos_scale = float(profile.get("line_pos_scale", 1))
         self._line_positions = [0.0, 0.0]
         self._music_thread = None
@@ -109,20 +104,12 @@ class ControlRouter:
     # ------------------------------------------------------------------
     def _action_drive(self, spec, args, message):
         self.robot.stop()
-        if spec.get("trim"):
-            self.robot.steer(self.steer_trim)
         self.robot.drive(self._speed(spec), int(spec.get("direction", 1)))
         return None, ""
 
     def _action_turn(self, spec, args, message):
         offset = _number(spec.get("offset", 30)) * int(spec.get("direction", 1))
-        self.robot.stop()
-        self.robot.steer(offset)
-        self.robot.drive(self._speed(spec), int(spec.get("drive_direction", 1)))
-        return None, ""
-
-    def _action_steer(self, spec, args, message):
-        self.robot.steer(_number(args[0], 0))
+        self.robot.turn(offset, self._speed(spec), int(spec.get("drive_direction", 1)))
         return None, ""
 
     def _action_stop(self, spec, args, message):
@@ -147,11 +134,6 @@ class ControlRouter:
     # ------------------------------------------------------------------
     # camera head
     # ------------------------------------------------------------------
-    def _action_joint(self, spec, args, message):
-        self.robot.jog_stop()
-        self.robot.move_joint(int(spec["channel"]), _number(spec["offset"], 0))
-        return None, ""
-
     def _action_jog(self, spec, args, message):
         self.robot.jog_joint(int(spec["channel"]), int(spec.get("direction", 1)))
         return None, ""
@@ -315,7 +297,7 @@ def main(argv=None):
             vision = None
 
     robot = Robot(vision=vision, profile=mode)
-    router = ControlRouter(robot, vision, mode, profile, server.get("defaults"))
+    router = ControlRouter(robot, vision, mode, profile)
     try:
         asyncio.run(_serve(server.get("host", "0.0.0.0"), int(server.get("port", 8888)), router, profile.get("auth") or {}))
     except KeyboardInterrupt:

@@ -14,7 +14,6 @@ server:
     fps: 30
     web: true                 # serve Server/dist + /video_feed on web_port
     web_port: 5000
-
   defaults: {}
 
   modes:
@@ -22,11 +21,10 @@ server:
       auth:
         enabled: false
       speed_scale: 10          # app sends 0..10, Robot expects 0..100
-      steer_trim: 0
       line_pos_scale: 4.8      # app sends 0..100, camera line width is 480
       commands:
         # Stop / home
-        DTS: {action: halt, args: 0}
+        DTS: {action: halt, args: 0}        
         TS: {action: halt, args: 0}
         DS: {action: stop, args: 0}
         stop: {action: stop, center_steer: true, args: 0}
@@ -90,11 +88,9 @@ server:
         username: admin
         password: "123456"
       speed_scale: 1
-      steer_trim: 0
       line_pos_scale: 1
       commands:
         # Stop / home
-        DTS: {action: halt, args: 0}
         TS: {action: halt, args: 0}
         DS: {action: stop, args: 0}
         stop: {action: stop, args: 0}
@@ -141,7 +137,6 @@ server:
         lookleft: {action: jog, channel: 1, direction: 1, args: 0}
         lookright: {action: jog, channel: 1, direction: -1, args: 0}
         LRstop: {action: jog_stop, args: 0}
-        LRStop: {action: jog_stop, args: 0}
         up: {action: jog, channel: 2, direction: 1, args: 0}
         down: {action: jog, channel: 2, direction: -1, args: 0}
         UDstop: {action: jog_stop, args: 0}

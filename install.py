@@ -7,6 +7,7 @@ import re
 import sys
 import shlex
 import fnmatch
+import importlib.util
 import shutil
 import tempfile
 import subprocess
@@ -32,7 +33,7 @@ def privileged_command(cmd):
 
 def check_dependencies():
     packages = []
-    if not __import__("importlib.util", fromlist=["find_spec"]).find_spec("yaml"):
+    if importlib.util.find_spec("yaml") is None:
         packages.append("python3-yaml")
     if packages:
         privileged_command(["apt-get", "update"])
@@ -176,9 +177,6 @@ def install_requirements(config):
     if apt_packages:
         privileged_command(["apt-get", "update"])
         privileged_command(["apt-get", "install", "-y"] + apt_packages)
-
-    # if check_rpi_model() == 5:
-    #     pip_packages += requirements.get("pip_rpi5", [])
 
     if pip_packages:
         privileged_command([sys.executable, "-m", "pip", "install", "--break-system-packages", "--resume-retries", "3"] + pip_packages)

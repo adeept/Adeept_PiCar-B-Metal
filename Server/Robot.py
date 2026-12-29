@@ -64,15 +64,11 @@ class Robot:
     PAN_CHANNEL = int(_CHANNEL_CFG.get("pan", 1))
     TILT_CHANNEL = int(_CHANNEL_CFG.get("tilt", 2))
     HEAD_CHANNELS = (PAN_CHANNEL, TILT_CHANNEL)
-    # Friendly names for the gimbal API: gimbal(pan=..., tilt=...)
-    PAN, TILT = PAN_CHANNEL, TILT_CHANNEL
 
     # Steering
     STEER_DURATION, STEER_SETTLE = 0.12, 0.05
     STEER_LIMIT = 55.0
     STEER_MAX_VEL, STEER_MAX_ACC = 600.0, 15000.0
-    # Turn angles from the legacy RPIservo constants (left -50, right +35)
-    TURN_LEFT, TURN_RIGHT = -50.0, 35.0
 
     # Head joints
     HEAD_MAX_VEL, HEAD_MAX_ACC = 300.0, 2000.0
@@ -106,7 +102,7 @@ class Robot:
     # Line tracking (0 = line seen): left line -> -50, right line -> +35
     LINE_SPEED, LINE_TURN_LEFT, LINE_TURN_RIGHT = 20, -50.0, 35.0
 
-    # Light tracking (legacy lightADC/lightThreshold)
+    # Light tracking
     LIGHT_CENTER, LIGHT_THRESHOLD, LIGHT_SPEED = 127, 15, 30
     LIGHT_TURN_LEFT, LIGHT_TURN_RIGHT = -50.0, 35.0
 
@@ -173,7 +169,7 @@ class Robot:
         self._recognizer = self._speech_stream = self._speech_proc = None
         # Vision
         self._vision = vision
-        self._vision_seq = self._vision_width = 0
+        self._vision_seq = 0
 
         # PCA9685, motors and servo bank
         self._pca = PCA9685(bus_num=self.PCA_BUS, address=self.PCA_ADDRESS, freq=self.PWM_FREQ)
@@ -182,10 +178,6 @@ class Robot:
         count = max(self.STEER_CHANNEL, self.PAN_CHANNEL, self.TILT_CHANNEL) + 1
         self._cal = ServoCalibration.load(path=cal_path, count=count)
         if self._cal.error:
-            # Keep a table whose channel count is too high (it was written by the
-            # bench calibrator, which defaults to 16): only channels 0..count-1
-            # are read, so the rows for this car are still valid.  A file that is
-            # missing or broken already fell back to the loader's defaults.
             logger.warning("Servo calibration: %s", self._cal.error)
         config = self._cal.to_config()
         config[self.STEER_CHANNEL].update(max_vel=self.STEER_MAX_VEL, max_acc=self.STEER_MAX_ACC)
@@ -322,38 +314,8 @@ class Robot:
         return self._battery
 
     @property
-    def buzzer(self):
-        return self._buzzer
-
-    @property
-    def oled(self):
-        return self._oled
-
-    @property
     def system_info(self):
         return self._system_info
-
-    @property
-    def ws2812(self):
-        return self._ws2812
-
-    @property
-    def speed(self):
-        return self._speed
-
-    @property
-    def steering(self):
-        """Current steering offset in degrees (negative = left)."""
-        return self._steer_offset
-
-    @property
-    def head(self):
-        """(pan, tilt) offsets in degrees, relative to the calibrated neutral."""
-        return tuple(self._bank.joints[ch].to_relative() for ch in self.HEAD_CHANNELS)
-
-    @property
-    def mode(self):
-        return self._mode
 
     # ------------------------------------------------------------------
     # drive / steering
@@ -385,12 +347,6 @@ class Robot:
             self._direction = 0
             self._apply_throttle()
 
-    def forward(self):
-        self.drive(self._speed, 1)
-
-    def backward(self):
-        self.drive(self._speed, -1)
-
     def stop(self):
         """Motors off and the wheels straight; the camera head is left alone."""
         auto = self._mode in self.AUTO_MODES
@@ -406,11 +362,9 @@ class Robot:
 
     def halt(self):
         """stop() plus steering and head back to their calibrated neutral."""
-        auto = self._mode in self.AUTO_MODES
         self.stop()
-        if not auto:
-            with self._lock:
-                self._center_all()
+        with self._lock:
+            self._center_all()
 
     def set_speed(self, speed):
         speed = max(0.0, min(100.0, float(speed)))
@@ -440,16 +394,10 @@ class Robot:
         return offset
 
     def turn(self, offset, speed=None, direction=1):
-        """Legacy left/right: leave any running mode, swing the steering, drive off."""
+        """Left/right: leave any running mode, swing the steering, drive off."""
         self.stop()
         self.steer(offset)
         self.drive(speed, direction)
-
-    def turn_left(self):
-        self.turn(self.TURN_LEFT)
-
-    def turn_right(self):
-        self.turn(self.TURN_RIGHT)
 
     # ------------------------------------------------------------------
     # camera head (pan / tilt)
@@ -473,7 +421,7 @@ class Robot:
 
     def gimbal(self, pan=None, tilt=None, duration=None):
         self._ensure_open()
-        for channel, offset in ((self.PAN, pan), (self.TILT, tilt)):
+        for channel, offset in ((self.PAN_CHANNEL, pan), (self.TILT_CHANNEL, tilt)):
             if offset is not None:
                 self._move_offset(channel, float(offset), duration)
 
@@ -636,7 +584,6 @@ class Robot:
         if vision_mode is not None and self._vision is not None:
             self._vision.start()
             self._vision.set_mode(vision_mode)
-            self._vision_width = self._vision.system().width
             self._vision_seq = self._vision.result_seq()
         with self._lock:
             self._direction = 0
@@ -925,11 +872,11 @@ if __name__ == "__main__":
     with Robot() as robot:
         try:
             robot.set_speed(35)
-            robot.forward(); time.sleep(1.5)
+            robot.drive(); time.sleep(1.5)
             robot.stop(); time.sleep(0.5)
-            robot.turn_left(); time.sleep(1.2)
+            robot.turn(-50); time.sleep(1.2)
             robot.stop(); time.sleep(0.5)
-            robot.turn_right(); time.sleep(1.2)
+            robot.turn(35); time.sleep(1.2)
             robot.stop(); time.sleep(0.5)
 
             robot.pan(+40); time.sleep(0.8)
