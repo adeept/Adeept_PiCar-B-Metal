@@ -1,10 +1,5 @@
-# Runtime configuration for Adeept PiCar-B-Metal (ADR012-Metal).
-# server profiles, hardware wiring fix-ups, jog tuning and speech model.
-#
-# Two control profiles are shipped:
-#   app - the Adeept mobile app (legacy APPServer command set, no auth)
-#   web - the browser UI in Server/dist (legacy WebServer command set, admin auth)
-# Both tables are written out separately so either one can be tuned alone.
+#   app - the Adeept mobile app 
+#   web - the browser UI in Server/dist 
 server:
   # app: mobile app profile, web: browser profile. CLI --mode overrides this.
   mode: web
@@ -34,7 +29,7 @@ server:
         DTS: {action: halt, args: 0}
         TS: {action: halt, args: 0}
         DS: {action: stop, args: 0}
-        stop: {action: stop, args: 0}
+        stop: {action: stop, center_steer: true, args: 0}
         home: {action: home, args: 0}
 
         # Drive (the app appends one argument, ignored here)
@@ -65,6 +60,7 @@ server:
         # Vision
         findColor: {action: mode, method: vision_color, args: 0}
         motionGet: {action: mode, method: vision_motion, args: 0}
+        motionGetOff: {action: halt, args: 0}
         CVFL: {action: mode, method: vision_line, args: 0}
         stopCV: {action: vision_stop, args: 0}
         CVFLSP: {action: line_threshold, args: 1}
@@ -74,7 +70,7 @@ server:
 
         # Lights
         police: {action: light, effect: police, args: 0}
-        policeOff: {action: light, effect: breath, color: [70, 70, 255], args: 0}
+        policeOff: {action: light, effect: breath, color: [0, 80, 255], args: 0}
 
         # Camera head jog (press and hold; +1 raises / pans left on this mount)
         lookleft: {action: jog, channel: 1, direction: 1, args: 0}
@@ -83,14 +79,6 @@ server:
         up: {action: jog, channel: 2, direction: 1, args: 0}
         down: {action: jog, channel: 2, direction: -1, args: 0}
         UDstop: {action: jog_stop, args: 0}
-
-        # Auxiliary switches
-        Switch_1_on: {action: switch, channel: 1, status: 1, args: 0}
-        Switch_1_off: {action: switch, channel: 1, status: 0, args: 0}
-        Switch_2_on: {action: switch, channel: 2, status: 1, args: 0}
-        Switch_2_off: {action: switch, channel: 2, status: 0, args: 0}
-        Switch_3_on: {action: switch, channel: 3, status: 1, args: 0}
-        Switch_3_off: {action: switch, channel: 3, status: 0, args: 0}
 
       dict:
         findColorSet: {action: color}
@@ -127,7 +115,6 @@ server:
         automaticOff: {action: halt, args: 0}
         trackLine: {action: mode, method: track_line, args: 0}
         trackLineOff: {action: halt, args: 0}
-        KD: {action: mode, method: keep_distance, args: 0}
         keepDistance: {action: mode, method: keep_distance, args: 0}
         keepDistanceOff: {action: halt, args: 0}
         lightTrack: {action: mode, method: track_light, args: 0}
@@ -148,7 +135,7 @@ server:
 
         # Lights
         police: {action: light, effect: police, args: 0}
-        policeOff: {action: light, effect: breath, color: [70, 70, 255], args: 0}
+        policeOff: {action: light, effect: breath, color: [0, 80, 255], args: 0}
 
         # Camera head jog (press and hold)
         lookleft: {action: jog, channel: 1, direction: 1, args: 0}
@@ -158,22 +145,6 @@ server:
         up: {action: jog, channel: 2, direction: 1, args: 0}
         down: {action: jog, channel: 2, direction: -1, args: 0}
         UDstop: {action: jog_stop, args: 0}
-
-        # Auxiliary switches
-        Switch_1_on: {action: switch, channel: 1, status: 1, args: 0}
-        Switch_1_off: {action: switch, channel: 1, status: 0, args: 0}
-        Switch_2_on: {action: switch, channel: 2, status: 1, args: 0}
-        Switch_2_off: {action: switch, channel: 2, status: 0, args: 0}
-        Switch_3_on: {action: switch, channel: 3, status: 1, args: 0}
-        Switch_3_off: {action: switch, channel: 3, status: 0, args: 0}
-
-        # Servo trim panel of the web UI ("ServoInitMod"):
-        # SiLeft/SiRight nudge the neutral by +/-2 deg, PWMMS stores it,
-        # PWMD resets that channel to 90 deg (the UI sends the bare token).
-        SiLeft: {action: calibrate_nudge, delta: 2, args: 1}
-        SiRight: {action: calibrate_nudge, delta: -2, args: 1}
-        PWMMS: {action: calibrate_save, args: 1}
-        PWMD: {action: calibrate_reset, channel: 0, args: null}
 
       dict:
         findColorSet: {action: color}
@@ -210,9 +181,9 @@ battery:
   warning_threshold: 6.3
 
 speech:
-  device: plughw:2,0
+  device: plughw:0,0
   # Model lives outside the repository; ~/sherpa-onnx/... is the legacy location.
-  model: ~/sherpa-onnx/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20
+  model: Server/Voice/Mode/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20
   tokens: tokens.txt
   encoder: encoder-epoch-99-avg-1.onnx
   decoder: decoder-epoch-99-avg-1.onnx

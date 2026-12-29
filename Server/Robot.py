@@ -15,7 +15,6 @@ import yaml
 from Hardware import LineTracking, LightTracking, Ultrasonic
 from Hardware.BatteryMonitor import BatteryMonitor
 from Hardware.Buzzer import Buzzer
-from Hardware.LED import OnBoardLED
 from Hardware.Motor import MotorBank
 from Hardware.OLED import OLED
 from Hardware.pca9685 import PCA9685
@@ -65,6 +64,8 @@ class Robot:
     PAN_CHANNEL = int(_CHANNEL_CFG.get("pan", 1))
     TILT_CHANNEL = int(_CHANNEL_CFG.get("tilt", 2))
     HEAD_CHANNELS = (PAN_CHANNEL, TILT_CHANNEL)
+    # Friendly names for the gimbal API: gimbal(pan=..., tilt=...)
+    PAN, TILT = PAN_CHANNEL, TILT_CHANNEL
 
     # Steering
     STEER_DURATION, STEER_SETTLE = 0.12, 0.05
@@ -97,8 +98,10 @@ class Robot:
     AVOID_SCAN_OFFSET = 60.0
     AVOID_TURN_LEFT, AVOID_TURN_RIGHT = -50.0, 35.0
 
-    # Keep distance (legacy keepDisProcessing: >30 forward, <20 backward)
-    FOLLOW_SPEED, FOLLOW_MIN_CM, FOLLOW_MAX_CM = 30, 20.0, 30.0
+    # Keep distance: hold a 25..40 cm gap. The deadband is extra clearance a
+    # direction needs to start, so a reading near a threshold cannot hunt.
+    FOLLOW_SPEED, FOLLOW_MIN_CM, FOLLOW_MAX_CM = 30, 25.0, 40.0
+    FOLLOW_DEADBAND = 5.0
 
     # Line tracking (0 = line seen): left line -> -50, right line -> +35
     LINE_SPEED, LINE_TURN_LEFT, LINE_TURN_RIGHT = 20, -50.0, 35.0
@@ -123,7 +126,11 @@ class Robot:
 
     # Vision tracking
     VISION_TICK, VISION_TIMEOUT = 0.1, 0.2
-    VISION_SPEED, VISION_TURN, VISION_DEADBAND = 22, 30.0, 0.06
+    VISION_SPEED, VISION_DEADBAND = 22, 0.06
+    # Steering lock for the vision modes: the chassis reaches further left than
+    # right, same limits as the `left` / `right` commands (-50 / +35).
+    VISION_TURN_LEFT, VISION_TURN_RIGHT = -50.0, 35.0
+    VISION_TILT, VISION_TILT_DURATION = 30.0, 0.4
 
     # Radar scan (legacy radarScan: +90 .. -90 offset, theta = 90 - offset)
     SCAN_STEP = 1.0
@@ -180,7 +187,6 @@ class Robot:
             # are read, so the rows for this car are still valid.  A file that is
             # missing or broken already fell back to the loader's defaults.
             logger.warning("Servo calibration: %s", self._cal.error)
-        self._cal_path = cal_path
         config = self._cal.to_config()
         config[self.STEER_CHANNEL].update(max_vel=self.STEER_MAX_VEL, max_acc=self.STEER_MAX_ACC)
         for channel in self.HEAD_CHANNELS:
@@ -199,8 +205,7 @@ class Robot:
         self._ticker = threading.Thread(target=self._tick_loop, name="robot-servo-tick", daemon=True)
         self._ticker.start()
 
-        # Switches, sensors and peripherals
-        self._leds = OnBoardLED()
+        # Sensors and peripherals
         self._ultra = Ultrasonic()
         self._line = LineTracking()
         self._light = LightTracking()
@@ -387,14 +392,17 @@ class Robot:
         self.drive(self._speed, -1)
 
     def stop(self):
-        """Motors off; leaves the steering angle alone."""
+        """Motors off and the wheels straight; the camera head is left alone."""
         auto = self._mode in self.AUTO_MODES
         self._stop_mode()
         with self._lock:
             self._direction = 0
             self._apply_throttle()
-            if auto:
+        if auto:
+            with self._lock:
                 self._center_all()
+        else:
+            self.steer(0.0, settle=False)
 
     def halt(self):
         """stop() plus steering and head back to their calibrated neutral."""
@@ -463,6 +471,20 @@ class Robot:
     def tilt(self, offset, duration=None):
         self.move_joint(self.TILT_CHANNEL, max(-self.HEAD_LIMIT, min(self.HEAD_LIMIT, offset)), duration)
 
+    def gimbal(self, pan=None, tilt=None, duration=None):
+        self._ensure_open()
+        for channel, offset in ((self.PAN, pan), (self.TILT, tilt)):
+            if offset is not None:
+                self._move_offset(channel, float(offset), duration)
+
+    def _move_offset(self, channel, offset, duration=None):
+        """Move one head joint by an offset, inside its calibrated travel."""
+        joint = self._bank.joints[channel]
+        limit = min(self.HEAD_LIMIT, joint.neutral - joint.min_angle, joint.max_angle - joint.neutral)
+        offset = max(-limit, min(limit, float(offset)))
+        with self._lock:
+            self._bank.move_to(channel, joint.to_absolute(offset), duration=duration)
+
     def home(self):
         """Everything back to neutral: steering and camera head."""
         self.stop()
@@ -512,14 +534,8 @@ class Robot:
             self._jog_channel = None
 
     # ------------------------------------------------------------------
-    # switches, lights, buzzer, calibration
+    # lights and buzzer
     # ------------------------------------------------------------------
-    def set_switch(self, port, status):
-        """Auxiliary output switch 1/2/3: status 1 = ON, 0 = OFF."""
-        with self._lock:
-            if self._leds is not None:
-                self._leds.set_led(int(port), int(status))
-
     def light_effect(self, effect, color=None):
         """WS2812 effect: police / breath / flowing / rainbow / off."""
         effect = str(effect or "breath").lower()
@@ -542,45 +558,6 @@ class Robot:
     def buzzer_stop(self):
         self._buzzer.stop()
 
-    def calibrate_nudge(self, channel, delta):
-        """Shift one servo's neutral by ``delta`` degrees and persist it."""
-        joint = self._bank.joints[int(channel)]
-        new_neutral = max(joint.min_angle, min(joint.max_angle, joint.neutral + float(delta)))
-        with self._lock:
-            joint.set_neutral(new_neutral)
-            joint.jump(new_neutral)
-            if joint is self._bank.joints[self.STEER_CHANNEL]:
-                self._steer_center = joint.neutral
-                self._steer_limit = min(self.STEER_LIMIT,
-                                        joint.neutral - joint.min_angle,
-                                        joint.max_angle - joint.neutral)
-            self._cal.set(int(channel), neutral=new_neutral)
-        self.calibrate_save()
-        logger.info("Servo %d neutral -> %.1f", channel, new_neutral)
-        return new_neutral
-
-    def calibrate_reset(self, channel):
-        """Put the servo back on 90 degrees and persist it."""
-        joint = self._bank.joints[int(channel)]
-        with self._lock:
-            joint.set_neutral(90.0, direction=1)
-            joint.jump(90.0)
-            if joint is self._bank.joints[self.STEER_CHANNEL]:
-                self._steer_center = 90.0
-                self._steer_limit = min(self.STEER_LIMIT,
-                                        joint.neutral - joint.min_angle,
-                                        joint.max_angle - joint.neutral)
-            self._cal.set(int(channel), neutral=90.0, direction=1)
-        self.calibrate_save()
-        logger.info("Servo %d reset to 90 deg", channel)
-        return 90.0
-
-    def calibrate_save(self):
-        try:
-            self._cal.save(self._cal_path)
-        except Exception as exc:
-            logger.warning("Saving servo calibration failed: %s", exc)
-
     # ------------------------------------------------------------------
     # automatic modes
     # ------------------------------------------------------------------
@@ -598,9 +575,15 @@ class Robot:
 
     def vision_line(self):
         self._start_mode("vision_line", self._vision_line_step, self.VISION_TICK, vision_mode="findline")
+        self.vision_look(self.VISION_TILT)
 
     def vision_color(self):
         self._start_mode("vision_color", self._vision_color_step, self.VISION_TICK, vision_mode="findColor")
+        self.vision_look(self.VISION_TILT / 2)
+
+    def vision_look(self, degrees=None):
+        degrees = self.VISION_TILT if degrees is None else float(degrees)
+        self.gimbal(tilt=-degrees, duration=self.VISION_TILT_DURATION)
 
     def vision_motion(self):
         self._start_mode("vision_motion", self._vision_motion_step, self.VISION_TICK, vision_mode="watchDog")
@@ -677,6 +660,9 @@ class Robot:
             stop.set()
         if thread is not None and thread.is_alive():
             thread.join(timeout=1.0)
+        if previous in ("vision_line", "vision_color"):
+            # Both modes look down on purpose: straighten the head again.
+            self.vision_look(0.0)
         if was_vision and self._vision is not None and self._vision.is_running():
             self._vision.set_mode("none")
         self._speech_close()
@@ -733,27 +719,39 @@ class Robot:
             time.sleep(0.6)
 
     def _line_step(self):
-        """0 = black line seen under that sensor, 1 = white (legacy convention)."""
-        left, _middle, right = self._line.read()
-        if left == 0 and right == 1:
-            self.steer(self.LINE_TURN_RIGHT, settle=False)
-        elif left == 1 and right == 0:
+        """1 = white, 0 = black: steer toward the sensor that still sees the line."""
+        left, middle, right = self._line.read()
+        if middle == 0:
+            if left == right:
+                self.steer(0.0, settle=False)
+            elif left == 0:
+                self.steer(self.LINE_TURN_LEFT, settle=False)
+            else:
+                self.steer(self.LINE_TURN_RIGHT, settle=False)
+        elif left == 0 and right == 1:
             self.steer(self.LINE_TURN_LEFT, settle=False)
+        elif left == 1 and right == 0:
+            self.steer(self.LINE_TURN_RIGHT, settle=False)
+        elif left == 0 and right == 0:
+            self.steer(0.0, settle=False)
         else:
             self.steer(0.0, settle=False)
+            self._coast()
+            return      
         self._drive_at(self.LINE_SPEED, 1)
-        time.sleep(0.1)
+        time.sleep(0.5)
 
     def _follow_step(self):
-        """Keep 20..30 cm behind the object in front (legacy hysteresis)."""
+        """Keep 25..40 cm behind the object in front, deadband avoids hunting."""
         dist = self._ultra.get_distance()
-        if dist > self.FOLLOW_MAX_CM:
+        if not dist:                 # no echo: nothing in front, hold still
+            self._coast()
+        elif dist > self.FOLLOW_MAX_CM + self.FOLLOW_DEADBAND:
             self._drive_at(self.FOLLOW_SPEED, 1)
-        elif dist < self.FOLLOW_MIN_CM:
+        elif dist < self.FOLLOW_MIN_CM - self.FOLLOW_DEADBAND:
             self._drive_at(self.FOLLOW_SPEED, -1)
         else:
             self._coast()
-        time.sleep(0.5)
 
     def _light_step(self):
         """ADC channel 1: darker than 127-15 -> left, brighter than 127+15 -> right."""
@@ -776,7 +774,12 @@ class Robot:
         return result
 
     def _vision_drive(self, error):
-        offset = 0.0 if abs(error) < self.VISION_DEADBAND else error * self.VISION_TURN
+        """Steer by the tracking error; the lock is asymmetric, -50 left / +35 right."""
+        if abs(error) < self.VISION_DEADBAND:
+            offset = 0.0
+        else:
+            offset = error * (abs(self.VISION_TURN_LEFT) if error < 0 else self.VISION_TURN_RIGHT)
+        offset = max(self.VISION_TURN_LEFT, min(self.VISION_TURN_RIGHT, offset))
         self.steer(offset, settle=False)
         self._drive_at(self.VISION_SPEED, 1)
 
@@ -844,23 +847,28 @@ class Robot:
 
     def _voice_command(self, command):
         if command == "stop":
+            self.steer(0.0, False)
             self._coast()
         elif command == "forward":
+            self.steer(0.0, False)
             self._drive_at(self._speed, 1)
         elif command == "backward":
+            self.steer(0.0, False)
             self._drive_at(self._speed, -1)
         elif command == "left":
             self.steer(-self.VOICE_TURN_STEP)
+            self._drive_at(self._speed, 1)
         elif command == "right":
             self.steer(self.VOICE_TURN_STEP)
+            self._drive_at(self._speed, 1)
         elif command == "lookleft":
-            self.pan(+self.VOICE_TURN_STEP)
+            self.gimbal(pan=self.VOICE_TURN_STEP, duration=0.3)
         elif command == "lookright":
-            self.pan(-self.VOICE_TURN_STEP)
+            self.gimbal(pan=-self.VOICE_TURN_STEP, duration=0.3)
         elif command == "up":
-            self.tilt(-self.VOICE_TURN_STEP)
+            self.gimbal(tilt=self.VOICE_TURN_STEP, duration=0.3)
         elif command == "down":
-            self.tilt(+self.VOICE_TURN_STEP)
+            self.gimbal(tilt=-self.VOICE_TURN_STEP, duration=0.3)
         elif command == "home":
             self._coast()
             with self._lock:
@@ -890,9 +898,6 @@ class Robot:
         with self._lock:
             self._motors.close()
             self._bank.close()
-            if self._leds is not None:
-                self._leds.close()
-                self._leds = None
             if self._ultra is not None:
                 self._ultra.close()
             if self._line is not None:
@@ -932,9 +937,6 @@ if __name__ == "__main__":
             robot.jog_joint(robot.PAN_CHANNEL, -1); time.sleep(1.0)
             robot.jog_stop()
             robot.home(); time.sleep(0.5)
-
-            robot.calibrate_nudge(robot.PAN_CHANNEL, 2)
-            robot.calibrate_reset(robot.PAN_CHANNEL)
 
             robot.automatic(); time.sleep(4)
             robot.stop(); time.sleep(0.5)

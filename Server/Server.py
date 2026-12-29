@@ -163,10 +163,6 @@ class ControlRouter:
     # ------------------------------------------------------------------
     # peripherals
     # ------------------------------------------------------------------
-    def _action_switch(self, spec, args, message):
-        self.robot.set_switch(int(spec["channel"]), int(spec.get("status", 1)))
-        return None, ""
-
     def _action_light(self, spec, args, message):
         effect = spec.get("effect") or message.get("lightMode") or "breath"
         color = message.get("data") or spec.get("color") or [70, 70, 255]
@@ -238,23 +234,6 @@ class ControlRouter:
         if self.vision is None:
             raise RuntimeError("vision is not enabled")
         self.vision.set_line_threshold(int(_number(args[0], 0)))
-        return None, ""
-
-    # ------------------------------------------------------------------
-    # servo calibration (web "ServoInitMod" panel: SiLeft / SiRight / PWMMS / PWMD)
-    # ------------------------------------------------------------------
-    def _action_calibrate_nudge(self, spec, args, message):
-        channel = int(_number(args[0] if args else spec.get("channel", 0), 0))
-        self.robot.calibrate_nudge(channel, _number(spec.get("delta", 2), 2))
-        return None, ""
-
-    def _action_calibrate_save(self, spec, args, message):
-        self.robot.calibrate_save()
-        return None, ""
-
-    def _action_calibrate_reset(self, spec, args, message):
-        channel = int(_number(args[0] if args else spec.get("channel", 0), 0))
-        self.robot.calibrate_reset(channel)
         return None, ""
 
     # ------------------------------------------------------------------

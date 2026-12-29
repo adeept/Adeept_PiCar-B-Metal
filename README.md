@@ -118,26 +118,13 @@ flowchart TD
 
 Channel map on this car: **ch0 steering**, **ch1 camera pan**, **ch2 camera tilt**; the drive motor is **M1** (one motor drives both rear wheels, steering is done by the servo). The `app` and `web` command tables are kept separate under `server.modes` in `runtime.yml`, so each profile can be tuned independently.
 
-The web UI under `Server/dist/` is the original Vue bundle and keeps its command set (`forward`, `TS`, `wsB`, `scan`, `SiLeft`, `PWMMS`, `CVFL`, ...). `runtime.yml` therefore ships a `web` profile that maps those legacy tokens onto the new layer.
-
-
-## Servo centre and calibration
-
-Channel centres live in `~/.adeept/servo_calibration.json` (`neutral / direction / min / max` per channel) and are applied at boot.
-
-- Web UI: the **ServoInitMod** panel sends `SiLeft <ch>` / `SiRight <ch>` (2 degree steps), `PWMMS <ch>` (store) and `PWMD` (reset that channel to 90).
-- Bench tool: `cd ~/Adeept_PiCar-B-Metal/Server && sudo python3 -m Motion.calibrate --count 3`.
-- Only channels 0..2 of the file are used. A table with more channels (the bench tool defaults to 16) is still honoured: its first three rows are applied and the extra channels are logged and ignored at boot.
-- Check what boot will use without moving a servo: `cd ~/Adeept_PiCar-B-Metal/Server && python3 -c "from Motion.calibration import ServoCalibration; c = ServoCalibration.load(count=3); print(c.source or 'defaults', '|', c.error); print(c.summary())"`.
-
-`Examples/` keeps the standalone GPIO/`gpiozero`/OpenCV tutorials from the original repository; they do not depend on `Server/`, which now holds only the router, the robot behaviour and the downloaded drivers.
 
 
 ## Resources Links
 
 [RobotName]: Adeept PiCar-B-Metal \
-[Item Code]: ADR012 \
-[Official Raspberry Pi website]: https://www.raspberrypi.org/downloads/    \
+[Item Code]: ADR012-Metal \
+[Official Raspberry Pi website]: https://www.raspberrypi.org    \
 [Official website]:  https://www.adeept.com/
 
 

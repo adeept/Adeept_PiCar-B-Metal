@@ -42,7 +42,7 @@ QGroupBox::title {{ color:{title}; }}
 QToolButton, QPushButton {{ background:{base}; }}
 QToolButton:hover, QPushButton:hover {{ background:{hover}; }}
 QToolButton:pressed, QPushButton:pressed {{ background:{press}; }}
-QToolButton:checked {{ background:{checked}; }}
+QToolButton:checked, QPushButton:checked {{ background:{checked}; }}
 """
 
 ACCENTS = {
@@ -550,10 +550,6 @@ class Client(QWidget):
         grid.addWidget(self._hold("Look Right", "lookright", "LRStop", (150, 36)), 0, 1)
         grid.addWidget(self._hold("Head Up", "up", "UDstop", (150, 36)), 1, 0)
         grid.addWidget(self._hold("Head Down", "down", "UDstop", (150, 36)), 1, 1)
-        centre = QPushButton("Centre Head")
-        centre.setToolTip("home")
-        centre.clicked.connect(lambda: self._command("home"))
-        grid.addWidget(centre, 2, 0, 1, 2)
         return self._box("Camera head (pan / tilt)", grid, ACCENTS["head"])
 
     def _mode_box(self):
@@ -562,7 +558,7 @@ class Client(QWidget):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         for index, command in enumerate(("automatic", "trackLine", "keepDistance",
-                                         "lightTrack", "speech")):
+                                         "lightTrack", "speech", "motionGet")):
             button = QToolButton()
             button.setText(nice(command))
             button.setToolTip(command)
@@ -572,10 +568,7 @@ class Client(QWidget):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.toggled.connect(lambda on, cmd=command: self._mode_toggled(cmd, on))
             self._modes.addButton(button)
-            if index == 4:
-                grid.addWidget(button, 2, 0, 1, 2)
-            else:
-                grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index // 2, index % 2)
         return self._box("Modes", grid, ACCENTS["modes"])
 
     def _find_box(self):
@@ -608,32 +601,19 @@ class Client(QWidget):
     def _aux_box(self):
         grid = QGridLayout()
         grid.setSpacing(4)
-        for index in (1, 2, 3):
-            toggle = QToolButton()
-            toggle.setText("P%d" % index)
-            toggle.setToolTip("Switch_%d_on / Switch_%d_off" % (index, index))
-            toggle.setCheckable(True)
-            toggle.setMinimumHeight(32)
-            toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            toggle.toggled.connect(
-                lambda on, n=index: self._command("Switch_%d_%s" % (n, "on" if on else "off")))
-            grid.addWidget(toggle, 0, index - 1)
         home = QPushButton("Home")
         home.setToolTip("home")
         home.clicked.connect(lambda: self._command("home"))
         scan = QPushButton("Radar Scan")
         scan.setToolTip("scan")
         scan.clicked.connect(self._scan)
-        self._buzzer = QToolButton()
-        self._buzzer.setText("Buzzer Music")
+        self._buzzer = QPushButton("Buzzer Music")
         self._buzzer.setToolTip("Buzzer_Music / Buzzer_Music_Off")
         self._buzzer.setCheckable(True)
-        self._buzzer.setMinimumHeight(32)
-        self._buzzer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._buzzer.toggled.connect(self._buzzer_changed)
-        grid.addWidget(home, 1, 0)
-        grid.addWidget(scan, 1, 1)
-        grid.addWidget(self._buzzer, 1, 2)
+        grid.addWidget(home, 0, 0)
+        grid.addWidget(scan, 0, 1)
+        grid.addWidget(self._buzzer, 0, 2)
         return self._box("Auxiliary", grid, ACCENTS["aux"])
 
     def _light_box(self):
@@ -711,7 +691,7 @@ class Client(QWidget):
 
     def _toggle(self):
         if self._link.online:
-            self._link.send("stop")
+            self._link.send("DS")
             self._poll.stop()
             self._link.close()
             self._video.close()
@@ -768,10 +748,10 @@ class Client(QWidget):
         self._suppress_modes = False
         self._command(command)
 
-    def _off_mode(self, command, stop):
+    def _off_mode(self, command, off):
         if self._active_mode == command:
             self._active_mode = None
-            self._command(stop)
+            self._command(off)
 
     def _mode_toggled(self, command, on):
         if self._suppress_modes:
@@ -779,7 +759,7 @@ class Client(QWidget):
         if on:
             self._start_mode(command)
         else:
-            self._off_mode(command, "stop")
+            self._off_mode(command, command + "Off")
 
     def _cvfl_toggled(self, on):
         if self._suppress_modes:
@@ -787,7 +767,7 @@ class Client(QWidget):
         if on:
             self._start_mode("CVFL")
         else:
-            self._off_mode("CVFL", "stop")
+            self._off_mode("CVFL", "stopCV")
 
     def _find_toggled(self, on):
         if self._suppress_modes:
@@ -800,7 +780,7 @@ class Client(QWidget):
 
     def _stop_all(self):
         self._clear_modes()
-        self._command("stop")
+        self._command("TS")
 
     def _light_effect(self, effect):
         self._effect = effect
@@ -939,7 +919,7 @@ class Client(QWidget):
 
     def shutdown(self):
         if self._link.online:
-            self._link.send("stop")
+            self._link.send("DS")
         self._poll.stop()
         self._link.close()
         self._video.close()
