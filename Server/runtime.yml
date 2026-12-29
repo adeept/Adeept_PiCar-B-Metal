@@ -186,12 +186,12 @@ channels:
   tilt: 2
 
 motor:
-  # Drive motors. The PiCar-B-Metal uses the two rear motors (M1 + M2).
-  enabled: [M1, M2]
-  # Set to 1 or -1 per motor. Flip it if a motor runs opposite to the command.
+  # Drive motor. The PiCar-B-Metal drives both rear wheels with one motor on M1
+  # and steers with the front servo (ch0), so a single motor is enabled here.
+  enabled: [M1]
+  # Set to 1 or -1. Flip it if the motor runs opposite to the command.
   direction:
     M1: 1
-    M2: -1
 
 jog:
   # Press-and-hold camera-head tuning. step = degrees per move, period = seconds

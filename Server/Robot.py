@@ -2,26 +2,6 @@
 # File name   : Robot.py
 # Website     : www.Adeept.com
 # Author      : Adeept
-"""
-Behavior layer for Adeept PiCar-B-Metal (ADR012-Metal).
-
-Hardware map (same Robot HAT as the rest of the Adeept Raspberry Pi line):
-
-* PCA9685 @ 0x5F, 50 Hz  -> ch0 steering, ch1 camera pan, ch2 camera tilt
-* MotorBank              -> M1 + M2 (rear drive)
-* Ultrasonic             -> trigger 23 / echo 24
-* LineTracking           -> left 22, middle 27, right 17 (0 = black line)
-* LightTracking          -> ADS7830 channel 1
-* BatteryMonitor         -> ADS7830 channel 0, 3k/1k divider, 8.4 V pack
-* Buzzer 18, OnBoardLED 9/25/11 (V3.4) or 16/25/26 (V3.5+), WS2812 x16
-* OLED 128x64 @ 0x3C
-
-Everything above is a driver from Adeept_RaspberryPi_Hardware_Vision
-(``Server/Hardware``, ``Server/Motion``, ``Server/Vision``); this file only
-composes them and implements the car behavior.  The legacy ``Server/functions.py``
-algorithms (automatic, trackLine, keepDistance, trackLight, radarScan) are
-reimplemented here on top of that API, keeping their thresholds and angles.
-"""
 import logging
 import os
 import subprocess
@@ -77,7 +57,7 @@ class Robot:
     # PCA9685
     PCA_BUS, PCA_ADDRESS, PWM_FREQ = 1, 0x5F, 50
     # Drive motors: enabled list and direction fix come from runtime.yml
-    MOTOR_NUMBERS = tuple(_motor_number(n) for n in (_MOTOR_CFG.get("enabled") or (1, 2)))
+    MOTOR_NUMBERS = tuple(_motor_number(n) for n in (_MOTOR_CFG.get("enabled") or (1,)))
     MOTOR_DIRECTION = {_motor_number(k): int(v) for k, v in (_MOTOR_CFG.get("direction") or {}).items()}
 
     # Servo channels
@@ -95,7 +75,7 @@ class Robot:
 
     # Head joints
     HEAD_MAX_VEL, HEAD_MAX_ACC = 300.0, 2000.0
-    HEAD_LIMIT = 85.0
+    HEAD_LIMIT = 90.0
     # Press-and-hold jog: degrees per step and step period
     JOG_STEP = float(_JOG_CFG.get("step", 4.0))
     JOG_PERIOD = float(_JOG_CFG.get("period", 0.05))
@@ -104,8 +84,8 @@ class Robot:
     DEFAULT_SPEED = 50
 
     # Buzzer startup chime / WS2812 startup breathing
-    STARTUP_BEEP = [["C4", 0.5]]
-    WS2812_BREATH = (70, 70, 255)
+    STARTUP_BEEP = [["C5", 0.12]]
+    WS2812_BREATH = (0, 80, 255)
     WS2812_COUNT, WS2812_BRIGHT = 16, 25
 
     # Servo ticker
@@ -113,7 +93,7 @@ class Robot:
 
     # Obstacle avoidance (legacy automaticProcessing: >40 clear, 20..40 scan, <20 back)
     AVOID_SPEED = 30
-    AVOID_CLEAR_CM, AVOID_NEAR_CM = 40.0, 20.0
+    AVOID_CLEAR_CM, AVOID_NEAR_CM = 50.0, 30.0
     AVOID_SCAN_OFFSET = 60.0
     AVOID_TURN_LEFT, AVOID_TURN_RIGHT = -50.0, 35.0
 
@@ -190,15 +170,16 @@ class Robot:
 
         # PCA9685, motors and servo bank
         self._pca = PCA9685(bus_num=self.PCA_BUS, address=self.PCA_ADDRESS, freq=self.PWM_FREQ)
-        self._motors = MotorBank(self._pca, motors=self.MOTOR_NUMBERS,
-                                 directions=self.MOTOR_DIRECTION)
+        self._motors = MotorBank(self._pca, motors=self.MOTOR_NUMBERS, directions=self.MOTOR_DIRECTION)
 
         count = max(self.STEER_CHANNEL, self.PAN_CHANNEL, self.TILT_CHANNEL) + 1
         self._cal = ServoCalibration.load(path=cal_path, count=count)
-        if self._cal.error and "count mismatch" in self._cal.error:
-            # A table written for the 16-channel arm robot must not be reused here.
-            logger.warning("Ignoring servo calibration: %s", self._cal.error)
-            self._cal = ServoCalibration(count=count)
+        if self._cal.error:
+            # Keep a table whose channel count is too high (it was written by the
+            # bench calibrator, which defaults to 16): only channels 0..count-1
+            # are read, so the rows for this car are still valid.  A file that is
+            # missing or broken already fell back to the loader's defaults.
+            logger.warning("Servo calibration: %s", self._cal.error)
         self._cal_path = cal_path
         config = self._cal.to_config()
         config[self.STEER_CHANNEL].update(max_vel=self.STEER_MAX_VEL, max_acc=self.STEER_MAX_ACC)
@@ -208,8 +189,7 @@ class Robot:
 
         joint = self._bank.joints[self.STEER_CHANNEL]
         self._steer_center, self._steer_dir = joint.neutral, joint.direction
-        self._steer_limit = min(self.STEER_LIMIT,
-                                joint.neutral - joint.min_angle, joint.max_angle - joint.neutral)
+        self._steer_limit = min(self.STEER_LIMIT, joint.neutral - joint.min_angle, joint.max_angle - joint.neutral)
         head = self._bank.joints[self.PAN_CHANNEL]
         self._scan_limit = min(self.HEAD_LIMIT, head.neutral - head.min_angle, head.max_angle - head.neutral)
         self._bank.jump_all({ch: j.neutral for ch, j in enumerate(self._bank.joints)})
@@ -263,8 +243,7 @@ class Robot:
             config = subprocess.run(["ifconfig", "wlan0"], capture_output=True, text=True, timeout=0.5)
             ip = next((line.split()[1] for line in config.stdout.splitlines()
                        if line.strip().startswith("inet ") and len(line.split()) > 1), "")
-            link = subprocess.run(["iw", "dev", "wlan0", "link"],
-                                  capture_output=True, text=True, timeout=0.5)
+            link = subprocess.run(["iw", "dev", "wlan0", "link"], capture_output=True, text=True, timeout=0.5)
             mode = "Station Mode" if "Connected" in link.stdout else "AP Mode"
         except Exception:
             mode, ip = "", ""
@@ -715,37 +694,29 @@ class Robot:
             stop.wait(self.MODE_TICK if period is None else period)
 
     # ------------------------------------------------------------------
-    # mode steps (legacy algorithms)
+    # mode steps
     # ------------------------------------------------------------------
-    def _scan_distance(self, offset):
-        """Park the head at ``offset`` and read the distance.
-
-        Called from inside the avoid loop, so it must not go through
-        ``pan()``: that method leaves a running mode, which would tear down
-        the very thread calling it.
-        """
-        joint = self._bank.joints[self.PAN_CHANNEL]
-        with self._lock:
-            joint.jump(joint.to_absolute(offset))
-        time.sleep(0.3)
-        return self._ultra.get_distance()
 
     def _avoid_step(self):
         dist = self._ultra.get_distance()
         if dist > self.AVOID_CLEAR_CM:
             self.steer(0.0, settle=False)
             self._drive_at(self.AVOID_SPEED, 1)
-            time.sleep(0.2)
+            time.sleep(0.6)
         elif dist >= self.AVOID_NEAR_CM:
-            # Too close for a straight line: probe left and right, then back off
-            # and swing round the side that has more room (legacy sequence).
             self._coast()
-            left = self._scan_distance(+self.AVOID_SCAN_OFFSET)
-            right = self._scan_distance(-self.AVOID_SCAN_OFFSET)
-            with self._lock:
-                head = self._bank.joints[self.PAN_CHANNEL]
-                head.jump(head.neutral)
-            time.sleep(0.1)
+            joint = self._bank.joints[self.PAN_CHANNEL]
+            joint.jump(joint.to_absolute(self.AVOID_SCAN_OFFSET))
+            time.sleep(0.3)
+            left = self._ultra.get_distance()
+
+            joint.jump(joint.to_absolute(-self.AVOID_SCAN_OFFSET))
+            time.sleep(0.6)
+            right = self._ultra.get_distance()
+
+            joint.jump(joint.neutral)
+            time.sleep(0.3)
+
             if left >= right:
                 first, second = self.AVOID_TURN_RIGHT, self.AVOID_TURN_LEFT
             else:
@@ -756,11 +727,10 @@ class Robot:
             self.steer(second, settle=False)
             self._drive_at(self.AVOID_SPEED, 1)
             time.sleep(1.2)
-            self.steer(0.0, settle=False)
         else:
             self.steer(0.0, settle=False)
             self._drive_at(self.AVOID_SPEED, -1)
-            time.sleep(0.3)
+            time.sleep(0.6)
 
     def _line_step(self):
         """0 = black line seen under that sensor, 1 = white (legacy convention)."""
@@ -783,7 +753,7 @@ class Robot:
             self._drive_at(self.FOLLOW_SPEED, -1)
         else:
             self._coast()
-        time.sleep(0.1)
+        time.sleep(0.5)
 
     def _light_step(self):
         """ADC channel 1: darker than 127-15 -> left, brighter than 127+15 -> right."""

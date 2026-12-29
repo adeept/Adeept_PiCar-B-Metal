@@ -70,7 +70,7 @@ flowchart TD
         RUNTIME[("runtime.yml<br/>app / web profiles · commands")]
 
         subgraph HW["Hardware/ drivers"]
-            MOTOR["MotorBank (M1 · M2)"]
+            MOTOR["MotorBank (M1)"]
             SERVO["PCA9685 · Servo"]
             LED["OnBoardLED · WS2812"]
             SENS["Ultrasonic · LineTracking · LightTracking"]
@@ -116,7 +116,7 @@ flowchart TD
 | Vision | `Server/Vision/` | Camera capture, frame processing (line tracking, color detection) and the API the Robot calls; also serves `Server/dist/` to the browser. |
 | Voice | `Server/Voice/` | Speech recognition based on sherpa-onnx. |
 
-Channel map on this car: **ch0 steering**, **ch1 camera pan**, **ch2 camera tilt**; drive motors are **M1 + M2**. The `app` and `web` command tables are kept separate under `server.modes` in `runtime.yml`, so each profile can be tuned independently.
+Channel map on this car: **ch0 steering**, **ch1 camera pan**, **ch2 camera tilt**; the drive motor is **M1** (one motor drives both rear wheels, steering is done by the servo). The `app` and `web` command tables are kept separate under `server.modes` in `runtime.yml`, so each profile can be tuned independently.
 
 The web UI under `Server/dist/` is the original Vue bundle and keeps its command set (`forward`, `TS`, `wsB`, `scan`, `SiLeft`, `PWMMS`, `CVFL`, ...). `runtime.yml` therefore ships a `web` profile that maps those legacy tokens onto the new layer.
 
@@ -127,7 +127,8 @@ Channel centres live in `~/.adeept/servo_calibration.json` (`neutral / direction
 
 - Web UI: the **ServoInitMod** panel sends `SiLeft <ch>` / `SiRight <ch>` (2 degree steps), `PWMMS <ch>` (store) and `PWMD` (reset that channel to 90).
 - Bench tool: `cd ~/Adeept_PiCar-B-Metal/Server && sudo python3 -m Motion.calibrate --count 3`.
-- The table is for this three-servo car; a 16-channel table copied from an arm robot is ignored.
+- Only channels 0..2 of the file are used. A table with more channels (the bench tool defaults to 16) is still honoured: its first three rows are applied and the extra channels are logged and ignored at boot.
+- Check what boot will use without moving a servo: `cd ~/Adeept_PiCar-B-Metal/Server && python3 -c "from Motion.calibration import ServoCalibration; c = ServoCalibration.load(count=3); print(c.source or 'defaults', '|', c.error); print(c.summary())"`.
 
 `Examples/` keeps the standalone GPIO/`gpiozero`/OpenCV tutorials from the original repository; they do not depend on `Server/`, which now holds only the router, the robot behaviour and the downloaded drivers.
 

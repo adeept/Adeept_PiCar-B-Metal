@@ -2,22 +2,6 @@
 # File name   : Server.py
 # Website     : www.Adeept.com
 # Author      : Adeept
-"""Single WebSocket control server for the app and web profiles.
-
-Adeept PiCar-B-Metal (ADR012-Metal).  The server is a thin routing layer:
-every incoming command is looked up in ``runtime.yml`` and translated into a
-``Robot`` method call.  Nothing here touches hardware directly.
-
-Two entry shapes are supported, exactly like the legacy servers:
-
-* text ``"name arg1 arg2"`` (``"wsB 60"``, ``"Switch_1_on"``, ``"SiLeft 0"``)
-* JSON objects ``{"title": "findColorSet", "data": [h, s, v]}`` and
-  ``{"lightMode": "breath", "data": [r, g, b]}``
-
-All replies are ``{"status": "ok"|"error", "title": "...", "data": ...}``.
-The existing ``Server/dist`` web UI reads ``title`` for ``scanResult``/``get_info``
-and ignores the rest, so the legacy command names keep working unchanged.
-"""
 import argparse
 import asyncio
 import json
@@ -27,7 +11,6 @@ import threading
 
 import yaml
 from websockets.asyncio.server import serve
-
 from Robot import Robot
 
 _SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -355,9 +338,7 @@ def main(argv=None):
     robot = Robot(vision=vision, profile=mode)
     router = ControlRouter(robot, vision, mode, profile, server.get("defaults"))
     try:
-        asyncio.run(_serve(server.get("host", "0.0.0.0"),
-                           int(server.get("port", 8888)), router,
-                           profile.get("auth") or {}))
+        asyncio.run(_serve(server.get("host", "0.0.0.0"), int(server.get("port", 8888)), router, profile.get("auth") or {}))
     except KeyboardInterrupt:
         pass
     finally:
