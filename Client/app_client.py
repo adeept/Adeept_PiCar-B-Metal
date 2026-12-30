@@ -400,12 +400,14 @@ class Client(QWidget):
         Qt.Key_Left: "left 1",
         Qt.Key_Right: "right 1",
     }
+    _align_pending = False
+    _fitted = False
 
     def __init__(self, host=""):
         super().__init__()
         self.setWindowTitle("Adeept PiCar-B-Metal — App Client")
         self.resize(1340, 906)
-        self.setMinimumSize(1200, 880)
+        self.setMinimumWidth(1200)
         self.setStyleSheet(STYLE)
         mark = QPixmap(str(LOGO))
         if not mark.isNull():
@@ -487,7 +489,7 @@ class Client(QWidget):
         self._log = QPlainTextEdit()
         self._log.setReadOnly(True)
         self._log.setMaximumBlockCount(300)
-        self._log.setFixedHeight(182)
+        self._log.setFixedHeight(150)
         left = QVBoxLayout()
         left.setContentsMargins(9, 9, 9, 0)
         left.setSpacing(8)
@@ -495,7 +497,8 @@ class Client(QWidget):
         left.addWidget(self._head_box())
         left.addWidget(self._mode_box())
         left.addWidget(self._aux_box())
-        left.addWidget(self._light_box())
+        self._lights = self._light_box()
+        left.addWidget(self._lights)
         left.addStretch(1)
         panel = QWidget()
         panel.setLayout(left)
@@ -509,6 +512,7 @@ class Client(QWidget):
         right.addWidget(self._video_view, 1)
         right.addLayout(vision)
         right.addWidget(self._log)
+        self._right = right
         body = QHBoxLayout()
         body.addWidget(panel)
         body.addLayout(right, 1)
@@ -516,6 +520,42 @@ class Client(QWidget):
         root.addLayout(bar)
         root.addLayout(body, 1)
         self._paint_state(False)
+
+    def _align_console(self):
+        """End the window just under the lights box, with no empty band.
+
+        The left column is top-aligned — its stretch sits below the lights box —
+        while the console is the last item of the right column and would run to
+        the window bottom. On the first pass the leftover height under the
+        lights box is taken off the window itself, so the window's bottom edge
+        follows the content. If the window is enlarged by hand afterwards, the
+        same leftover is taken off the right column's bottom margin instead, so
+        the console still ends on the lights line.
+        """
+        self._align_pending = False
+        self._right.setContentsMargins(0, 0, 0, 0)
+        self.layout().activate()
+        gap = self._gap()
+        if gap > 0 and not self._fitted:
+            self._fitted = True
+            height = self.height() - gap
+            self.setMinimumHeight(height)
+            self.resize(self.width(), height)
+            self.layout().activate()
+            gap = self._gap()
+        self._right.setContentsMargins(0, 0, 0, max(0, gap))
+        self.layout().activate()
+
+    def _gap(self):
+        lights_bottom = self._lights.mapTo(self, self._lights.rect().bottomLeft()).y()
+        log_bottom = self._log.mapTo(self, self._log.rect().bottomLeft()).y()
+        return log_bottom - lights_bottom
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self._align_pending:
+            self._align_pending = True
+            QTimer.singleShot(0, self._align_console)
 
     def _drive_box(self):
         grid = QGridLayout()
