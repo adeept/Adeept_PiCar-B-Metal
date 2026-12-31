@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import threading
+import time
 
 import yaml
 from websockets.asyncio.server import serve
@@ -15,7 +16,7 @@ from Robot import Robot
 
 _SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 logger = logging.getLogger(__name__)
-__all__ = ["ControlRouter", "main"]
+__all__ = ["ControlRouter", "run_handset", "main"]
 
 
 def load_config(path=None):
@@ -142,6 +143,7 @@ class ControlRouter:
         self.robot.jog_stop()
         return None, ""
 
+
     # ------------------------------------------------------------------
     # peripherals
     # ------------------------------------------------------------------
@@ -264,9 +266,55 @@ async def _serve(host, port, router, auth):
         await asyncio.Future()
 
 
+def run_handset(robot, router, profile, poll=0.35):
+    poll = float(profile.get("poll") or poll)
+    keys = {str(k).upper(): str(v) for k, v in (profile.get("keys") or {}).items()}
+    stop = threading.Event()
+
+    def press(key, address=None, data=None):
+        """Run the key's command on this thread: every key starts, OK stops."""
+        name = keys.get(key)
+        logger.info("IR address=%s data=%s key=%s -> %s",
+                    "-" if address is None else "0x%02X" % address,
+                    "-" if data is None else "0x%02X" % data,
+                    key, name or "unmapped")
+        if name is None:
+            return
+        router.handle(name)
+
+    def listen():
+        """Receiver thread: wait a frame, read one key, run it right away."""
+        print("IR mode — point the handset at the robot, Ctrl+C to exit")
+        try:
+            while not stop.is_set():
+                time.sleep(poll)
+                event = robot.read_ir_key()
+                if not event:
+                    continue            
+                key, address, data = event
+                if key == robot.IR_REPEAT:
+                    logger.debug("IR repeat frame")
+                    continue            
+                press(key, address, data)
+        except KeyboardInterrupt:
+            pass
+        except Exception:
+            logger.exception("IR receiver thread stopped")
+
+    thread = threading.Thread(target=listen, name="ir-handset", daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
+            thread.join(0.2)                
+    except KeyboardInterrupt:
+        stop.set()                          
+        thread.join(1.0)
+        print("\nexit")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Adeept PiCar-B-Metal Robot Control Server")
-    parser.add_argument("--mode", choices=("app", "web"), help="control profile")
+    parser.add_argument("--mode", choices=("app", "web", "ir"), help="control profile")
     parser.add_argument("--config", help="path to runtime.yml")
     args = parser.parse_args(argv)
 
@@ -281,7 +329,8 @@ def main(argv=None):
 
     vision = None
     vision_config = server.get("vision") or {}
-    if vision_config.get("enabled", True):
+    # A profile may switch vision off entirely; vision.web decides the stream.
+    if profile.get("vision", vision_config.get("enabled", True)):
         try:
             from Vision import Vision
             vision = Vision.get()
@@ -297,9 +346,12 @@ def main(argv=None):
             vision = None
 
     robot = Robot(vision=vision, profile=mode)
-    router = ControlRouter(robot, vision, mode, profile)
     try:
-        asyncio.run(_serve(server.get("host", "0.0.0.0"), int(server.get("port", 8888)), router, profile.get("auth") or {}))
+        if mode == "ir":
+            run_handset(robot, ControlRouter(robot, vision, mode, profile), profile)
+        else:
+            router = ControlRouter(robot, vision, mode, profile)
+            asyncio.run(_serve(server.get("host", "0.0.0.0"), int(server.get("port", 8888)), router, profile.get("auth") or {}))
     except KeyboardInterrupt:
         pass
     finally:

@@ -1,7 +1,8 @@
 #   app - the Adeept mobile app 
 #   web - the browser UI in Server/dist 
+#   ir  - the IR handset, no app / web connection 
 server:
-  # app: mobile app profile, web: browser profile. CLI --mode overrides this.
+  # app: mobile app, web: browser, ir: IR handset. CLI --mode overrides this.
   mode: web
   host: 0.0.0.0
   port: 8888
@@ -144,6 +145,62 @@ server:
       dict:
         findColorSet: {action: color}
         lightMode: {action: light}
+
+    ir:
+      # Handset only: no camera stream, no vision and no radar in this profile.
+      vision: false
+      keys:
+        # Drive: one key per direction, OK stops
+        UP: forward
+        DOWN: backward
+        LEFT: left
+        RIGHT: right
+        # Camera head: one key per direction (continuous), OK stops
+        "2": up
+        "4": lookleft
+        "6": lookright
+        "8": down
+        # Stop everything: modes, motors, steering, head
+        OK: halt
+        # Auto modes: one key per mode, OK stops
+        A: keepDistance
+        B: trackLine
+        C: automatic
+        D: lightTrack
+        # Lights: one key per effect, 9 switches them off
+        "1": police
+        "3": rainbow
+        "5": flowing
+        "7": breath
+        "9": lightOff
+      commands:
+        # OK stops the car: modes, motors, steering and head
+        halt: {action: halt, args: 0}
+
+        # Driving: a new direction takes over, OK stops
+        forward: {action: drive, direction: 1, speed: 30, args: 0}
+        backward: {action: drive, direction: -1, speed: 30, args: 0}
+        left: {action: turn, offset: -50, speed: 30, args: 0}
+        right: {action: turn, offset: 35, speed: 30, args: 0}
+
+        # Camera head: continuous jog until OK, pan and tilt move together
+        lookleft: {action: jog, channel: 1, direction: 1, args: 0}
+        lookright: {action: jog, channel: 1, direction: -1, args: 0}
+        up: {action: jog, channel: 2, direction: 1, args: 0}
+        down: {action: jog, channel: 2, direction: -1, args: 0}
+
+        # Auto modes: one key starts the mode, OK stops it
+        automatic: {action: mode, method: automatic, args: 0}
+        trackLine: {action: mode, method: track_line, args: 0}
+        keepDistance: {action: mode, method: keep_distance, args: 0}
+        lightTrack: {action: mode, method: track_light, args: 0}
+
+        # Lights: one entry per WS2812 effect, 9 switches them off
+        police: {action: light, effect: police, args: 0}
+        rainbow: {action: light, effect: rainbow, args: 0}
+        flowing: {action: light, effect: flowing, color: [0, 80, 255], args: 0}
+        breath: {action: light, effect: breath, color: [0, 80, 128], args: 0}
+        lightOff: {action: light, effect: "off", args: 0}
 
 # Servo channels on this car.
 channels:

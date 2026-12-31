@@ -15,6 +15,7 @@ import yaml
 from Hardware import LineTracking, LightTracking, Ultrasonic
 from Hardware.BatteryMonitor import BatteryMonitor
 from Hardware.Buzzer import Buzzer
+from Hardware.IRReceiver import IRReceiver
 from Hardware.Motor import MotorBank
 from Hardware.OLED import OLED
 from Hardware.pca9685 import PCA9685
@@ -87,6 +88,8 @@ class Robot:
 
     # Servo ticker
     TICK = 0.01
+
+    IR_REPEAT = IRReceiver.REPEAT
 
     # Obstacle avoidance (legacy automaticProcessing: >40 clear, 20..40 scan, <20 back)
     AVOID_SPEED = 30
@@ -170,6 +173,8 @@ class Robot:
         # Vision
         self._vision = vision
         self._vision_seq = 0
+        # IR handset receiver (onboard, GPIO 12), released by close()
+        self._ir = IRReceiver()
 
         # PCA9685, motors and servo bank
         self._pca = PCA9685(bus_num=self.PCA_BUS, address=self.PCA_ADDRESS, freq=self.PWM_FREQ)
@@ -212,6 +217,7 @@ class Robot:
         )
         self._buzzer = Buzzer()
         self._system_info = SystemInfo()
+
         self._ws2812 = WS2812(count=self.WS2812_COUNT, bright=self.WS2812_BRIGHT)
 
         self._ws2812.start()
@@ -316,6 +322,16 @@ class Robot:
     @property
     def system_info(self):
         return self._system_info
+
+    def read_ir_key(self):
+        key = self._ir.read_key()
+        if not key:
+            return None
+        if key == self.IR_REPEAT:       # a held key: the code of the last press
+            return key, None, None
+        frame = getattr(self._ir, "last_frame", None)
+        address, data = frame if isinstance(frame, tuple) else (None, None)
+        return key, address, data
 
     # ------------------------------------------------------------------
     # drive / steering
@@ -539,6 +555,7 @@ class Robot:
     def speech(self):
         self._start_mode("speech", self._speech_step, 0.0)
 
+    # ------------------------------------------------------------------
     def stop_cv(self):
         """Legacy stopCV: drop any mode, stop the motors, re-centre everything."""
         self._stop_mode()
@@ -852,10 +869,10 @@ class Robot:
             if self._light is not None:
                 self._light.close()
             self._ultra = self._line = self._light = None
-            for device in (self._battery, self._buzzer, self._oled, self._ws2812):
+            for device in (self._ir, self._battery, self._buzzer, self._oled, self._ws2812):
                 if device is not None:
                     device.close()
-            self._battery = self._buzzer = self._oled = None
+            self._ir = self._battery = self._buzzer = self._oled = None
             self._system_info = self._ws2812 = None
             self._pca.deinit()
 
