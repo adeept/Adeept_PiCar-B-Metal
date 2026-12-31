@@ -233,8 +233,7 @@ battery:
   warning_threshold: 6.3
 
 speech:
-  device: plughw:0,0
-  # Model lives outside the repository; ~/sherpa-onnx/... is the legacy location.
+  device: plughw:2,0
   model: Server/Voice/Mode/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20
   tokens: tokens.txt
   encoder: encoder-epoch-99-avg-1.onnx
